@@ -235,7 +235,9 @@
   .help-body p { margin: 8px 0 12px; color: var(--muted); font-size: 13px; }
   .help-body th, .help-body td { padding: 6px 0 6px 12px; }
   .help-body th:first-child, .help-body td:first-child { padding-left: 0; }
-  .help-body th { font-size: 11px; }
+  .help-body th { font-size: 11px; white-space: normal; }
+  /* Keep "NVDA ($150.00)" on one line; the headings wrap instead. */
+  .help-body tbody td:first-child { white-space: nowrap; }
   .help-body tfoot td { font-weight: 650; border-top: 1px solid var(--border); border-bottom: 0; }
   /* Unrealized gain popup: a bold line per holding, then its price gain and fees beneath. */
   .help-body tr.group td { padding-top: 10px; padding-bottom: 2px; border-bottom: 0; }
@@ -823,8 +825,11 @@ function changeHelp(ext) {
       return `<tr><td>${esc(part.label)}</td><td class="num none" colspan="2">no ${ext ? `${session.toLowerCase()} trade` : 'change'}, counts as $0</td></tr>`;
     }
     const change = part.qty * delta;
+    // The price the change led to, coloured by its direction: "NVDA ($150.00)".
+    const price = ext ? part.extPrice : part.price;
+    const shown = price == null ? '' : ` <span class="nw ${dirClass(delta)}">(${fmtMoney(price, currency)})</span>`;
     return `<tr>
-      <td><strong>${esc(part.label)}</strong></td>
+      <td><strong>${esc(part.label)}</strong>${shown}</td>
       <td class="num">${fmtQty(part.qty)} × <span class="${dirClass(delta)}">${fmtChange({ delta }, currency, false)}</span></td>
       <td class="num ${dirClass(change)}">${fmtChange({ delta: change }, currency, false)}</td>
     </tr>`;
