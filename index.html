@@ -120,12 +120,9 @@
   .banner p + p, .banner label { margin-top: 6px; display: block; }
 
   .summary { display: grid; gap: 10px; }
-  /* auto-fill keeps the same columns in both rows, so the tiles line up. */
-  .summary-row {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 10px;
-  }
+  /* Tiles grow to fill their line, so a row never ends in an empty slot. */
+  .summary-row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .summary-row > .tile { flex: 1 1 200px; min-width: 0; }
   .tile {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -140,6 +137,10 @@
   }
   .tile .value { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
   .tile .sub { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .value-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 4px 16px; margin-top: 4px; }
+  .value-list .item { display: flex; flex-direction: column; }
+  .value-list .name { font-size: 12px; color: var(--muted); }
+  .value-list .amount { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .clock-section { margin-bottom: 16px; }
   .clock-section h2 { margin-top: 0; }
 
@@ -248,10 +249,17 @@
   @media (max-width: 560px) {
     main { padding-top: 16px; }
     h1 { font-size: 20px; }
-    .summary-row { grid-template-columns: 1fr 1fr; }
+    /* Two tiles a line; an odd one out takes the whole line. */
+    .summary-row > .tile { flex-basis: calc(50% - 5px); }
     .tile { padding: 10px 12px; }
     .tile .value { font-size: 18px; }
-    .clock { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .value-list { grid-template-columns: 1fr; gap: 2px; }
+    .value-list .item { flex-direction: row; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .value-list .name { font-size: 13px; }
+    .value-list .amount { font-size: 17px; }
+    /* All countdowns share one line. */
+    .clock { flex-wrap: nowrap; gap: 6px; }
+    .clock > .tile { flex-basis: 0; }
     .clock .tile { padding: 8px 10px; }
     .clock .tile .label { font-size: 11px; letter-spacing: 0; }
     .clock .tile .value { font-size: 16px; }
@@ -755,7 +763,17 @@ function tile(label, value, sub, dir, help) {
   </div>`;
 }
 
-// Two rows: market values, then changes and gains. The pre-market / after-hours tiles
+// One tile holding several labelled amounts: side by side on wide screens, a list on phones.
+function listTile(label, items, sub) {
+  return `<div class="tile">
+    <div class="label">${esc(label)}</div>
+    <div class="value-list">${items.map(([name, amount]) =>
+      `<div class="item"><span class="name">${esc(name)}</span><span class="amount">${amount}</span></div>`).join('')}</div>
+    ${sub ? `<div class="sub">${sub}</div>` : ''}
+  </div>`;
+}
+
+// Two rows: the Value tile, then changes and gains. The pre-market / after-hours parts
 // only appear outside the regular session.
 function renderSummary(totals, currency, mixed, session) {
   const el = $('summary');
@@ -772,19 +790,16 @@ function renderSummary(totals, currency, mixed, session) {
   const notes = [missing ? `${missing} without a quote` : '', mixed ? 'mixed currencies' : ''].filter(Boolean).join(' · ');
   const gain = totals.value - totals.cost;
   const prev = totals.value - totals.day;
-  const dayLabel = session === 'REG_MKT' ? 'Today' : 'Last session';
+  const dayLabel = session === 'REG_MKT' ? 'Today' : 'Change · Market';
 
-  const values = [
-    tile('Initial value', fmtMoney(totals.cost, currency)),
-    tile('Market value', fmtMoney(totals.value, currency), notes),
-  ];
+  const values = [['Initial', fmtMoney(totals.cost, currency)], ['Market', fmtMoney(totals.value, currency)]];
   const changes = [tile(dayLabel, fmtMoney(totals.day, currency, true), pctOf(totals.day, prev), dirClass(totals.day), 'day')];
   const gainTile = tile('Unrealized gain', fmtMoney(gain, currency, true), pctOf(gain, totals.cost), dirClass(gain), 'gain');
   if (totals.hasExt) {
     // Positions without an extended-hours trade count at their regular price.
     const ext = EXT_LABELS[totals.extSession] || 'Ext';
     const extGain = totals.extValue - totals.cost;
-    values.push(tile(`Value · ${ext}`, fmtMoney(totals.extValue, currency)));
+    values.push(['After/Pre market', fmtMoney(totals.extValue, currency)]);
     changes.push(
       tile(`Change · ${ext}`, fmtMoney(totals.ext, currency, true), pctOf(totals.ext, totals.value), dirClass(totals.ext), 'ext'),
       gainTile,
@@ -793,7 +808,7 @@ function renderSummary(totals, currency, mixed, session) {
   } else {
     changes.push(gainTile);
   }
-  el.innerHTML = row(values) + row(changes);
+  el.innerHTML = row([listTile('Value', values, notes)]) + row(changes);
 
   breakdown = { totals, currency, dayLabel };
   if ($('help').open) renderHelp();
@@ -836,7 +851,7 @@ function changeHelp(ext) {
   }).join('');
 
   return {
-    title: ext ? `${session} change` : dayLabel === 'Today' ? "Today's change" : 'Last session change',
+    title: ext ? `${session} change` : dayLabel === 'Today' ? "Today's change" : 'Market change',
     body: `
       <p>${ext
         ? `Each holding's shares × its ${session.toLowerCase()} price change since the close`
@@ -874,7 +889,7 @@ function gainHelp(ext) {
   }).join('');
   const total = (ext ? totals.extValue : totals.value) - totals.cost;
   const pct = totals.cost ? `${fmtPct((total / totals.cost) * 100)} is the total divided by ${money(totals.cost)},
-    the Initial value (what you paid, fees included).` : '';
+    the Initial amount in the Value tile (what you paid, fees included).` : '';
 
   return {
     title: ext ? `Unrealized gain at ${session.toLowerCase()} prices` : 'Unrealized gain',
