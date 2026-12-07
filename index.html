@@ -37,7 +37,7 @@
     font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     -webkit-text-size-adjust: 100%;
   }
-  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 40px; }
+  main { max-width: 1320px; margin: 0 auto; padding: 24px 16px 40px; }
   [hidden] { display: none !important; }
 
   .top {
@@ -156,8 +156,10 @@
 
   /* One card per holding or watched symbol: a heading, then a row per price (close, after hours, ...). */
   .card-list { display: grid; gap: 10px; }
-  /* Live prices cards have only a price column, so several fit side by side. */
-  .watch-list { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+  /* Cards sit side by side when there's room: three holdings or four live prices a row on a
+     large screen. Live prices cards have only a price column, so they can be narrower. */
+  .holdings-list { grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr)); }
+  .watch-list { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -190,6 +192,8 @@
 
   .price { font-size: 15px; font-weight: 600; display: inline-block; padding: 0 4px; margin-right: -4px; border-radius: 4px; }
   .chg { font-size: 12px; }
+  /* "$132.00 → $144.00": the old price, small, before the price. */
+  .was { font-size: 12px; line-height: 16px; color: var(--muted); }
   .up { color: var(--up); }
   .down { color: var(--down); }
   .none { color: var(--muted); }
@@ -262,7 +266,11 @@
     .rows th, .rows td { padding-left: 8px; }
     .rows .price { font-size: 14px; }
     .name { max-width: 180px; }
-    .watch-list { grid-template-columns: 1fr; }
+    .holdings-list, .watch-list { grid-template-columns: 1fr; }
+    /* A holding's three columns leave no room for "$132.00 → $144.00" on one line, so the old
+       price takes its own line and the row's other cells drop to line up with the new price. */
+    .holding .was { display: block; }
+    .holding tr.has-was td:not(:nth-child(2)) { padding-top: 24px; }
   }
 </style>
 </head>
@@ -307,7 +315,7 @@
 
   <section id="holdings-section" hidden>
     <h2>Holdings</h2>
-    <div id="holdings" class="card-list"></div>
+    <div id="holdings" class="card-list holdings-list"></div>
   </section>
 
   <section id="closed-section" hidden>
@@ -473,15 +481,13 @@ function parsePortfolio(text) {
 
   const all = [...positions.values()];
   const holdings = all.filter((p) => p.qty > 0);
-  const held = new Set(holdings.map((p) => p.symbol));
-  const watch = [];
+  // Live prices: the stocks you hold first, then the watch list; a symbol appears once.
+  const watch = holdings.map((p) => ({ symbol: p.symbol, label: p.label }));
   for (const el of doc.getElementsByTagName('watch')) {
     const raw = attr(el, 'symbol');
     if (!raw) continue;
     const symbol = toCnbcSymbol(raw);
-    if (!held.has(symbol) && !watch.some((w) => w.symbol === symbol)) {
-      watch.push({ symbol, label: raw.toUpperCase() });
-    }
+    if (!watch.some((w) => w.symbol === symbol)) watch.push({ symbol, label: raw.toUpperCase() });
   }
   if (!transactions.length && !watch.length) warnings.push('portfolio.xml has no transactions or watch symbols yet.');
 
@@ -557,7 +563,7 @@ function parseQuote(x) {
 
 function quoteSymbols() {
   if (!portfolio) return [];
-  return [...portfolio.holdings, ...portfolio.watch].map((p) => p.symbol);
+  return [...new Set([...portfolio.holdings, ...portfolio.watch].map((p) => p.symbol))];
 }
 
 // ---------- formatting ----------
@@ -636,10 +642,13 @@ function priceRow(label, p, key, pos, currency) {
         <div class="chg ${dirClass(gain)}">${fmtPct(pos.cost ? (gain / pos.cost) * 100 : null)}</div>
       </td>`;
   }
-  return `<tr>
+  // The price it moved from (the previous close; for pre-market / after hours, the close), small,
+  // before the price: "$132.00 → $144.00".
+  const was = p.delta == null ? '' : `<span class="was">${fmtMoney(p.value - p.delta, currency)} →</span> `;
+  return `<tr${was ? ' class="has-was"' : ''}>
     <td class="row-label">${esc(label)}</td>
     <td class="num">
-      <div class="price${flash}">${fmtMoney(p.value, currency)}</div>
+      <div>${was}<div class="price${flash}">${fmtMoney(p.value, currency)}</div></div>
       <div class="chg ${dirClass(p.delta)}">${fmtChange(p, currency)}</div>
     </td>${position}
   </tr>`;
@@ -652,15 +661,18 @@ function quoteCard(item, q, pos) {
   const link = `https://www.cnbc.com/quotes/${encodeURIComponent(item.symbol)}`;
   const name = q ? q.name : loaded ? 'No quote: symbol not found' : 'Loading…';
   const detail = pos ? `${fmtQty(pos.qty)} sh · avg ${fmtMoney(pos.priceCost / pos.qty, currency)}` : '';
+  // A held stock has a card in both Holdings and Live prices; each card remembers its own last
+  // price, so both flash when it moves.
+  const key = `${pos ? 'holding' : 'live'}:${item.symbol}`;
   let rows = '';
   if (q) {
     rows = isOpen(q)
-      ? priceRow('Now', q.regular, `${item.symbol}:last`, pos, currency)
-      : priceRow('Close', q.regular, `${item.symbol}:last`, pos, currency)
-        + (q.ext ? priceRow(SESSION_LABELS[q.ext.session] || 'Extended', q.ext, `${item.symbol}:ext`, pos, currency) : '');
+      ? priceRow('Now', q.regular, `${key}:last`, pos, currency)
+      : priceRow('Close', q.regular, `${key}:last`, pos, currency)
+        + (q.ext ? priceRow(SESSION_LABELS[q.ext.session] || 'Extended', q.ext, `${key}:ext`, pos, currency) : '');
   }
   const head = `<tr><th></th><th class="num">Price</th>${pos ? '<th class="num">Value</th><th class="num">Unrealized P/L</th>' : ''}</tr>`;
-  return `<article class="card ${cardTrend(q)}">
+  return `<article class="card${pos ? ' holding' : ''} ${cardTrend(q)}">
     <div class="card-head">
       <div>
         <a href="${link}" target="_blank" rel="noopener">${esc(item.label)}</a>

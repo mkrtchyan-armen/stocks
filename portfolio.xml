@@ -18,7 +18,7 @@
   <transaction date="2026-08-19" symbol="INTC" type="buy" quantity="3.34" price="93"     fee="5"/>
   <transaction date="2026-10-15" symbol="CRWV" type="buy" quantity="9.85" price="66.5"   fee="10"/>
 
-  <!-- Live prices: shown at the bottom of the page, in this order. -->
+  <!-- Live prices, at the bottom of the page: the stocks you hold first, then these in this order. -->
   <watch symbol="AAPL"/>
   <watch symbol="AMD"/>
   <watch symbol="AMZN"/>
