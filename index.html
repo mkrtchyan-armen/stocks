@@ -3,41 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#121214" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#121214">
+<meta name="color-scheme" content="dark">
 <title>Live Prices</title>
 <style>
+  /* Always dark, whatever the device's light/dark setting. */
   :root {
-    --bg: #f6f6f4;
-    --surface: #ffffff;
-    --text: #1b1b1f;
-    --muted: #6b6b75;
-    --border: #e4e4e0;
-    --accent: #3b5bdb;
-    --up: #0a7a3d;
-    --down: #c4302b;
-    --up-flash: rgba(10, 122, 61, 0.22);
-    --down-flash: rgba(196, 48, 43, 0.22);
-    --warn-bg: #fff4e5;
-    --warn-text: #7a4a00;
-    color-scheme: light;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #121214;
-      --surface: #1b1b1f;
-      --text: #ececf0;
-      --muted: #9a9aa5;
-      --border: #2d2d34;
-      --accent: #8ea4ff;
-      --up: #3ccf7a;
-      --down: #ff6b63;
-      --up-flash: rgba(60, 207, 122, 0.25);
-      --down-flash: rgba(255, 107, 99, 0.25);
-      --warn-bg: #3a2a10;
-      --warn-text: #ffd59a;
-      color-scheme: dark;
-    }
+    --bg: #121214;
+    --surface: #1b1b1f;
+    --text: #ececf0;
+    --muted: #9a9aa5;
+    --border: #2d2d34;
+    --accent: #8ea4ff;
+    --up: #3ccf7a;
+    --down: #ff6b63;
+    --up-flash: rgba(60, 207, 122, 0.25);
+    --down-flash: rgba(255, 107, 99, 0.25);
+    /* Stock card backgrounds: a faint wash of green or red, so the numbers stay readable. */
+    --up-tint: rgba(60, 207, 122, 0.12);
+    --down-tint: rgba(255, 107, 99, 0.12);
+    --up-edge: rgba(60, 207, 122, 0.38);
+    --down-edge: rgba(255, 107, 99, 0.38);
+    --warn-bg: #3a2a10;
+    --warn-text: #ffd59a;
+    color-scheme: dark;
   }
 
   * { box-sizing: border-box; }
@@ -167,12 +156,18 @@
 
   /* One card per holding or watched symbol: a heading, then a row per price (close, after hours, ...). */
   .card-list { display: grid; gap: 10px; }
+  /* Live prices cards have only a price column, so several fit side by side. */
+  .watch-list { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 12px 14px 4px;
   }
+  /* Green or red wash, laid over the card colour: a stock card's latest move (see cardTrend),
+     or a summary tile's own number. */
+  .tint-up { background: linear-gradient(var(--up-tint), var(--up-tint)), var(--surface); border-color: var(--up-edge); }
+  .tint-down { background: linear-gradient(var(--down-tint), var(--down-tint)), var(--surface); border-color: var(--down-edge); }
   .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; }
   .card-head a { font-size: 16px; font-weight: 650; color: var(--text); text-decoration: none; }
   .card-head a:hover { text-decoration: underline; }
@@ -267,6 +262,7 @@
     .rows th, .rows td { padding-left: 8px; }
     .rows .price { font-size: 14px; }
     .name { max-width: 180px; }
+    .watch-list { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -314,11 +310,6 @@
     <div id="holdings" class="card-list"></div>
   </section>
 
-  <section id="watch-section" hidden>
-    <h2>Watchlist</h2>
-    <div id="watch" class="card-list"></div>
-  </section>
-
   <section id="closed-section" hidden>
     <h2>Closed positions</h2>
     <div class="table-wrap">
@@ -334,8 +325,13 @@
     </div>
   </section>
 
+  <section id="watch-section" hidden>
+    <h2>Live prices</h2>
+    <div id="watch" class="card-list watch-list"></div>
+  </section>
+
   <p class="foot muted">
-    Holdings come from portfolio.xml; edit that file to change them. Gains use the average-cost method.
+    Holdings and live prices come from portfolio.xml; edit that file to change them. Gains use the average-cost method.
     Outside regular hours each card shows the last close and the latest pre-market or after-hours price,
     whose change is measured from that close. Refresh pauses while the page is hidden.
     Prices from CNBC's public quote feed (unofficial).
@@ -664,7 +660,7 @@ function quoteCard(item, q, pos) {
         + (q.ext ? priceRow(SESSION_LABELS[q.ext.session] || 'Extended', q.ext, `${item.symbol}:ext`, pos, currency) : '');
   }
   const head = `<tr><th></th><th class="num">Price</th>${pos ? '<th class="num">Value</th><th class="num">Unrealized P/L</th>' : ''}</tr>`;
-  return `<article class="card">
+  return `<article class="card ${cardTrend(q)}">
     <div class="card-head">
       <div>
         <a href="${link}" target="_blank" rel="noopener">${esc(item.label)}</a>
@@ -674,6 +670,14 @@ function quoteCard(item, q, pos) {
     </div>
     ${rows ? `<table class="rows"><thead>${head}</thead><tbody>${rows}</tbody></table>` : ''}
   </article>`;
+}
+
+// The card's background colour: the pre-market / after-hours change outside regular hours,
+// the market change while it's trading (or when there's no extended-hours trade).
+function cardTrend(q) {
+  if (!q) return '';
+  const p = !isOpen(q) && q.ext && q.ext.delta != null ? q.ext : q.regular;
+  return p.delta > 0 ? 'tint-up' : p.delta < 0 ? 'tint-down' : '';
 }
 
 // Whether the quote's regular session is trading now. CNBC keeps saying REG_MKT overnight and
@@ -756,7 +760,7 @@ function render() {
 function tile(label, value, sub, dir, help) {
   const button = help
     ? ` <button type="button" class="help" data-help="${help}" aria-label="How is this calculated?">?</button>` : '';
-  return `<div class="tile">
+  return `<div class="tile${dir ? ` tint-${dir}` : ''}">
     <div class="label">${esc(label)}${button}</div>
     <div class="value ${dir || ''}">${value}</div>
     <div class="sub">${sub || '&nbsp;'}</div>

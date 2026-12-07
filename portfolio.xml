@@ -17,4 +17,33 @@
   <transaction date="2026-07-15" symbol="INTC" type="buy" quantity="8"    price="105"    fee="10"/>
   <transaction date="2026-08-19" symbol="INTC" type="buy" quantity="3.34" price="93"     fee="5"/>
   <transaction date="2026-10-15" symbol="CRWV" type="buy" quantity="9.85" price="66.5"   fee="10"/>
+
+  <!-- Live prices: shown at the bottom of the page, in this order. -->
+  <watch symbol="AAPL"/>
+  <watch symbol="AMD"/>
+  <watch symbol="AMZN"/>
+  <watch symbol="ANT"/>
+  <watch symbol="ARM"/>
+  <watch symbol="AVGO"/>
+  <watch symbol="BTC-USD"/>
+  <watch symbol="CSCO"/>
+  <watch symbol="DELL"/>
+  <watch symbol="GOOG"/>
+  <watch symbol="GOOGL"/>
+  <watch symbol="IBM"/>
+  <watch symbol="META"/>
+  <watch symbol="MRVL"/>
+  <watch symbol="MSFT"/>
+  <watch symbol="MU"/>
+  <watch symbol="NFLX"/>
+  <watch symbol="NOK"/>
+  <watch symbol="NVTS"/>
+  <watch symbol="QCOM"/>
+  <watch symbol="SKHY"/>
+  <watch symbol="SMCI"/>
+  <watch symbol="SNAP"/>
+  <watch symbol="SNDK"/>
+  <watch symbol="SPCX"/>
+  <watch symbol="TSLA"/>
+  <watch symbol="WDC"/>
 </portfolio>
