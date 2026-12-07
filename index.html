@@ -160,6 +160,33 @@
      large screen. Live prices cards have only a price column, so they can be narrower. */
   .holdings-list { grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr)); }
   .watch-list { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
+
+  /* Live prices heading, with the Sort menu on the right. */
+  .section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 24px 0 8px; }
+  .section-head h2 { margin: 0; }
+  .section-head select { margin-left: 6px; padding: 4px 8px; }
+
+  /* Live prices on a phone: one row per stock (see compactRow); the full card opens on a tap.
+     Hidden on wider screens, which show the full cards. */
+  .compact, .quote-link { display: none; }
+  .compact {
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    text-align: left;
+  }
+  .c-left { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .c-sym { font-size: 15px; font-weight: 650; }
+  .c-name { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .c-right { display: flex; flex-direction: column; align-items: flex-end; }
+  .c-chg { font-size: 12px; white-space: nowrap; }
+  .c-tag { color: var(--muted); }
+  .c-chev { color: var(--muted); font-size: 20px; line-height: 1; transition: transform 0.15s; }
+  .open .c-chev { transform: rotate(90deg); }
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -271,6 +298,14 @@
        price takes its own line and the row's other cells drop to line up with the new price. */
     .holding .was { display: block; }
     .holding tr.has-was td:not(:nth-child(2)) { padding-top: 24px; }
+    .watch-list { gap: 6px; }
+    .live { padding: 0 12px; }
+    .live .compact { display: flex; }
+    .live .card-head, .live:not(.open) .rows { display: none; }
+    .live .rows { margin-top: 0; }
+    .live .rows th { text-align: right; }
+    .live .rows th:first-child { text-align: left; }
+    .live .quote-link { display: inline; color: var(--accent); text-decoration: none; }
   }
 </style>
 </head>
@@ -334,7 +369,17 @@
   </section>
 
   <section id="watch-section" hidden>
-    <h2>Live prices</h2>
+    <div class="section-head">
+      <h2>Live prices</h2>
+      <label class="muted">Sort
+        <select id="live-sort">
+          <option value="file">Your order</option>
+          <option value="move">Biggest move</option>
+          <option value="up">Gainers first</option>
+          <option value="down">Losers first</option>
+        </select>
+      </label>
+    </div>
     <div id="watch" class="card-list watch-list"></div>
   </section>
 
@@ -390,6 +435,7 @@ let portfolio = null;        // parsed portfolio.xml
 let quotes = new Map();      // CNBC symbol -> parsed quote
 let loaded = false;          // whether `quotes` has been fetched for the current portfolio
 const shown = new Map();     // "SYM:col" -> last rendered price, to flash changes
+const openLive = new Set();  // Live prices cards opened on a phone (symbols)
 let timer = null;
 let inFlight = false;
 let refreshAgain = false;    // a refresh was requested while one was running
@@ -614,6 +660,13 @@ function esc(s) {
 
 // ---------- rendering ----------
 
+// " flash-up" / " flash-down" when the price drawn under `key` moved since the last render.
+function flashClass(key, value) {
+  const before = shown.get(key);
+  shown.set(key, value);
+  return before == null || before === value ? '' : value > before ? ' flash-up' : ' flash-down';
+}
+
 // One labelled price row. With a position (`pos`) it also shows the position's value and
 // unrealized gain at that price.
 function priceRow(label, p, key, pos, currency) {
@@ -622,9 +675,7 @@ function priceRow(label, p, key, pos, currency) {
   if (!p || p.value == null) {
     return `<tr><td class="row-label">${esc(label)}</td>${`<td class="num">${none}</td>`.repeat(cols)}</tr>`;
   }
-  const before = shown.get(key);
-  shown.set(key, p.value);
-  const flash = before == null || before === p.value ? '' : p.value > before ? ' flash-up' : ' flash-down';
+  const flash = flashClass(key, p.value);
   let position = '';
   if (pos) {
     const value = pos.qty * p.value;
@@ -655,8 +706,9 @@ function priceRow(label, p, key, pos, currency) {
 }
 
 // During regular hours: one "Now" row. Otherwise the last close plus the latest
-// pre-market / after-hours price, if there is one.
-function quoteCard(item, q, pos) {
+// pre-market / after-hours price, if there is one. `live` cards (Live prices) also get the
+// one-row phone view, which opens to the full card when tapped.
+function quoteCard(item, q, pos, live = false) {
   const currency = q && q.currency;
   const link = `https://www.cnbc.com/quotes/${encodeURIComponent(item.symbol)}`;
   const name = q ? q.name : loaded ? 'No quote: symbol not found' : 'Loading…';
@@ -671,8 +723,12 @@ function quoteCard(item, q, pos) {
       : priceRow('Close', q.regular, `${key}:last`, pos, currency)
         + (q.ext ? priceRow(SESSION_LABELS[q.ext.session] || 'Extended', q.ext, `${key}:ext`, pos, currency) : '');
   }
-  const head = `<tr><th></th><th class="num">Price</th>${pos ? '<th class="num">Value</th><th class="num">Unrealized P/L</th>' : ''}</tr>`;
-  return `<article class="card${pos ? ' holding' : ''} ${cardTrend(q)}">
+  // The phone view hides the card heading, so its open card links to CNBC from the table head.
+  const cnbc = live ? `<a class="quote-link" href="${link}" target="_blank" rel="noopener">CNBC ↗</a>` : '';
+  const head = `<tr><th>${cnbc}</th><th class="num">Price</th>${pos ? '<th class="num">Value</th><th class="num">Unrealized P/L</th>' : ''}</tr>`;
+  const classes = ['card', pos && 'holding', live && 'live', live && openLive.has(item.symbol) && 'open', cardTrend(q)];
+  return `<article class="${classes.filter(Boolean).join(' ')}" data-symbol="${esc(item.symbol)}">
+    ${live ? compactRow(item, q, name) : ''}
     <div class="card-head">
       <div>
         <a href="${link}" target="_blank" rel="noopener">${esc(item.label)}</a>
@@ -684,12 +740,55 @@ function quoteCard(item, q, pos) {
   </article>`;
 }
 
-// The card's background colour: the pre-market / after-hours change outside regular hours,
-// the market change while it's trading (or when there's no extended-hours trade).
+// Live prices on a phone: one row per stock (symbol and name; latest price and change), a button
+// that opens the full card.
+function compactRow(item, q, name) {
+  const p = q && latestMove(q);
+  let right = `<span class="c-chg none">${q ? '—' : name}</span>`;
+  if (p && p.value != null) {
+    const tag = p === q.ext ? `<span class="c-tag">${EXT_LABELS[q.ext.session] || 'Ext'}</span> ` : '';
+    right = `<span class="price${flashClass(`compact:${item.symbol}`, p.value)}">${fmtMoney(p.value, q.currency)}</span>
+      <span class="c-chg ${dirClass(p.delta)}">${tag}${fmtChange(p, q.currency)}</span>`;
+  }
+  return `<button type="button" class="compact" aria-expanded="${openLive.has(item.symbol)}">
+    <span class="c-left"><span class="c-sym">${esc(item.label)}</span><span class="c-name">${q ? esc(name) : ''}</span></span>
+    <span class="c-right">${right}</span>
+    <span class="c-chev" aria-hidden="true">›</span>
+  </button>`;
+}
+
+// The stock's latest move: the pre-market / after-hours trade outside regular hours (when there
+// is one), otherwise the market change.
+function latestMove(q) {
+  return !isOpen(q) && q.ext && q.ext.delta != null ? q.ext : q.regular;
+}
+
+// The card's background colour follows the latest move.
 function cardTrend(q) {
   if (!q) return '';
-  const p = !isOpen(q) && q.ext && q.ext.delta != null ? q.ext : q.regular;
-  return p.delta > 0 ? 'tint-up' : p.delta < 0 ? 'tint-down' : '';
+  const d = latestMove(q).delta;
+  return d > 0 ? 'tint-up' : d < 0 ? 'tint-down' : '';
+}
+
+// Live prices in the order picked in the Sort menu, by the latest move's %. Stocks without
+// a change yet keep your order, after the rest.
+const LIVE_SORTS = {
+  move: (a, b) => Math.abs(b) - Math.abs(a),
+  up: (a, b) => b - a,
+  down: (a, b) => a - b,
+};
+function sortLive(items) {
+  const cmp = LIVE_SORTS[$('live-sort').value];
+  if (!cmp) return items;
+  const pct = (w) => {
+    const q = quotes.get(w.symbol);
+    const p = q && latestMove(q);
+    if (!p || p.delta == null || p.value == null || p.value === p.delta) return null;
+    return (p.delta / (p.value - p.delta)) * 100;
+  };
+  return items.map((w) => ({ w, pct: pct(w) }))
+    .sort((a, b) => (a.pct == null) - (b.pct == null) || (a.pct == null ? 0 : cmp(a.pct, b.pct)))
+    .map((x) => x.w);
 }
 
 // Whether the quote's regular session is trading now. CNBC keeps saying REG_MKT overnight and
@@ -754,7 +853,7 @@ function render() {
   $('holdings').innerHTML = holdingCards.join('');
   $('holdings-section').hidden = !holdingCards.length;
 
-  $('watch').innerHTML = portfolio.watch.map((w) => quoteCard(w, quotes.get(w.symbol))).join('');
+  $('watch').innerHTML = sortLive(portfolio.watch).map((w) => quoteCard(w, quotes.get(w.symbol), null, true)).join('');
   $('watch-section').hidden = !portfolio.watch.length;
 
   const currency = currencies.size === 1 ? [...currencies][0] : null;
@@ -1086,6 +1185,25 @@ $('interval').addEventListener('change', () => {
 });
 
 $('refresh').addEventListener('click', refresh);
+
+$('live-sort').value = store.get('liveSort', 'file');
+if (!$('live-sort').value) $('live-sort').value = 'file';
+$('live-sort').addEventListener('change', () => {
+  store.set('liveSort', $('live-sort').value);
+  render();
+});
+
+// Phone view: tapping a Live prices line opens or closes its full card.
+$('watch').addEventListener('click', (e) => {
+  const line = e.target.closest('.compact');
+  if (!line) return;
+  const card = line.closest('.card');
+  const symbol = card.dataset.symbol;
+  const open = !openLive.has(symbol);
+  if (open) openLive.add(symbol); else openLive.delete(symbol);
+  card.classList.toggle('open', open);
+  line.setAttribute('aria-expanded', String(open));
+});
 
 $('summary').addEventListener('click', (e) => {
   const button = e.target.closest('.help');
