@@ -12,18 +12,18 @@
     --bg: #121214;
     --surface: #1b1b1f;
     --text: #ececf0;
-    --muted: #9a9aa5;
+    --muted: #a6a6b0;
     --border: #2d2d34;
     --accent: #8ea4ff;
     --up: #3ccf7a;
-    --down: #ff6b63;
-    --up-flash: rgba(60, 207, 122, 0.25);
-    --down-flash: rgba(255, 107, 99, 0.25);
+    --down: #ff7a72;
+    --up-flash: rgba(60, 207, 122, 0.4);
+    --down-flash: rgba(255, 107, 99, 0.4);
     /* Stock card backgrounds: a faint wash of green or red, so the numbers stay readable. */
-    --up-tint: rgba(60, 207, 122, 0.12);
-    --down-tint: rgba(255, 107, 99, 0.12);
-    --up-edge: rgba(60, 207, 122, 0.38);
-    --down-edge: rgba(255, 107, 99, 0.38);
+    --up-tint: rgba(60, 207, 122, 0.22);
+    --down-tint: rgba(255, 107, 99, 0.22);
+    --up-edge: rgba(60, 207, 122, 0.7);
+    --down-edge: rgba(255, 107, 99, 0.7);
     --warn-bg: #3a2a10;
     --warn-text: #ffd59a;
     color-scheme: dark;
@@ -770,8 +770,8 @@ function cardTrend(q) {
   return d > 0 ? 'tint-up' : d < 0 ? 'tint-down' : '';
 }
 
-// Live prices in the order picked in the Sort menu, by the latest move's %. Stocks without
-// a change yet keep your order, after the rest.
+// Live prices in the order picked in the Sort menu, by the latest move's change in price
+// (dollars, not %). Stocks without a change yet keep your order, after the rest.
 const LIVE_SORTS = {
   move: (a, b) => Math.abs(b) - Math.abs(a),
   up: (a, b) => b - a,
@@ -780,14 +780,13 @@ const LIVE_SORTS = {
 function sortLive(items) {
   const cmp = LIVE_SORTS[$('live-sort').value];
   if (!cmp) return items;
-  const pct = (w) => {
+  const change = (w) => {
     const q = quotes.get(w.symbol);
     const p = q && latestMove(q);
-    if (!p || p.delta == null || p.value == null || p.value === p.delta) return null;
-    return (p.delta / (p.value - p.delta)) * 100;
+    return p && p.delta != null ? p.delta : null;
   };
-  return items.map((w) => ({ w, pct: pct(w) }))
-    .sort((a, b) => (a.pct == null) - (b.pct == null) || (a.pct == null ? 0 : cmp(a.pct, b.pct)))
+  return items.map((w) => ({ w, d: change(w) }))
+    .sort((a, b) => (a.d == null) - (b.d == null) || (a.d == null ? 0 : cmp(a.d, b.d)))
     .map((x) => x.w);
 }
 
